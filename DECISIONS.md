@@ -6,6 +6,25 @@ The project went into git on 2026-10-15. Entries marked *(written after the fact
 
 ---
 
+## 2026-12-16: Sync across devices
+
+**Problem:** Words live in one browser's localStorage, so my phone and my PC would each have a separate deck once the site is online.
+
+**Decision:** Optional accounts on Supabase (email code or link). Guest mode stays as it is. Signing in uploads the deck on the device and keeps every device in step.
+
+- **Local-first:** the app always reads and writes the browser copy, and syncs in the background. It keeps working offline.
+- **Merge per word, not per deck:** each word has an `updated` time and the newest edit wins. Merging whole decks would lose words added on another device.
+- **Deletes are remembered** as small markers, so a word deleted on one device does not come back from another.
+- **Categories and practice history** are one row per user. Sessions are combined; the category list follows whoever changed it last.
+- **Row-level security:** each user can only read and write their own rows. The publishable key in the browser is safe for that reason.
+- **Different account on the same device:** the app asks before mixing the old account's words into the new one.
+
+**Trade-off:** If two devices edit the same word at the same moment, one edit is lost. For a flashcard deck that is acceptable.
+
+**Tested:** the merge rules have unit tests (`npm test`). The Supabase calls were not tested against a real project when this was written.
+
+---
+
 ## 2026-10-15: Pinyin toggle on practice screens
 
 **Problem:** On the practice screens I couldn't see the pinyin while looking at the hanzi, which made it harder to connect how a word looks with how it sounds.

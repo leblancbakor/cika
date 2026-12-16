@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { setShowPinyin, useShowPinyin } from "../lib/prefs";
+import { useSync } from "../lib/sync";
 
 const NAV = [
   { to: "/", zh: "今天", label: "Today", end: true },
@@ -26,6 +27,7 @@ export function BackIcon() {
 }
 
 export function Layout() {
+  const sync = useSync();
   return (
     <div className="mx-auto flex min-h-screen max-w-[1560px] flex-col gap-6 px-5 pt-6 pb-14 sm:px-10">
       <header className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
@@ -41,10 +43,17 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        <Link to="/words/new" className="pill solid">
-          <PlusIcon />
-          Add word
-        </Link>
+        <div className="flex items-center gap-2">
+          {sync.status !== "off" && (
+            <Link to="/account" className="pill">
+              {sync.status === "signed-out" ? "Sign in" : sync.status === "error" ? "Sync problem" : "Synced"}
+            </Link>
+          )}
+          <Link to="/words/new" className="pill solid">
+            <PlusIcon />
+            Add word
+          </Link>
+        </div>
       </header>
       <hr className="rule" />
       <main id="main" className="flex flex-1 flex-col gap-6">

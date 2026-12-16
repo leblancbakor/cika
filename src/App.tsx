@@ -9,6 +9,7 @@ import { Practice } from "./pages/Practice";
 import { Flashcards } from "./pages/Flashcards";
 import { Matching } from "./pages/Matching";
 import { TypeIt } from "./pages/TypeIt";
+import { Account } from "./pages/Account";
 import { Writing } from "./pages/Writing";
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
           <Route path="words/:id" element={<WordEdit />} />
           <Route path="categories" element={<Categories />} />
           <Route path="practice" element={<Practice />} />
+          <Route path="account" element={<Account />} />
           <Route path="*" element={<Today />} />
         </Route>
         <Route path="practice/flashcards" element={<Flashcards />} />

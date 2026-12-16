@@ -13,6 +13,8 @@ export type Word = {
   /** Timestamp (ms) when the word is next due. */
   due: number;
   added: number;
+  /** Timestamp (ms) of the last change. Used to merge edits from different devices. */
+  updated: number;
 };
 
 export type State = {
@@ -24,12 +26,16 @@ export type State = {
   sessions: string[];
   /** Timestamp (ms) of the latest practice session. */
   lastSession: number | null;
+  /** Ids of deleted words and when they were deleted, so a delete reaches other devices. */
+  deleted: Record<string, number>;
+  /** Timestamp (ms) of the last change to the category list. */
+  metaUpdated: number;
 };
 
 export type WordInput = Pick<Word, "hanzi" | "pinyin" | "meaning" | "category" | "note">;
 
 const KEY = "cika.v1";
-const EMPTY: State = { version: 1, words: [], categories: [], sessions: [], lastSession: null };
+const EMPTY: State = { version: 1, words: [], categories: [], sessions: [], lastSession: null, deleted: {}, metaUpdated: 0 };
 
 function isState(value: unknown): value is State {
   if (!value || typeof value !== "object") return false;
@@ -42,12 +48,23 @@ function isState(value: unknown): value is State {
   );
 }
 
+/** Fills fields that older saved data does not have. */
+function normalize(s: State): State {
+  return {
+    ...EMPTY,
+    ...s,
+    words: s.words.map((w) => ({ ...w, updated: w.updated ?? w.added ?? 0 })),
+    deleted: s.deleted ?? {},
+    metaUpdated: s.metaUpdated ?? 0,
+  };
+}
+
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return EMPTY;
     const parsed: unknown = JSON.parse(raw);
-    return isState(parsed) ? { ...EMPTY, ...parsed } : EMPTY;
+    return isState(parsed) ? normalize(parsed) : EMPTY;
   } catch {
     return EMPTY;
   }
@@ -55,8 +72,24 @@ function load(): State {
 
 let state: State = load();
 const listeners = new Set<() => void>();
+const localListeners = new Set<() => void>();
 
-function commit(next: State) {
+export function getState(): State {
+  return state;
+}
+
+/** Called after every change the user makes on this device (not after a sync merge). */
+export function onLocalChange(cb: () => void): () => void {
+  localListeners.add(cb);
+  return () => localListeners.delete(cb);
+}
+
+/** Replaces the state with a merged one from sync. Does not trigger another sync. */
+export function applyMerged(next: State) {
+  commit(next, false);
+}
+
+function commit(next: State, local = true) {
   state = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
@@ -64,6 +97,7 @@ function commit(next: State) {
     /* storage full or blocked: keep working in memory */
   }
   listeners.forEach((l) => l());
+  if (local) localListeners.forEach((l) => l());
 }
 
 export function useStore(): State {
@@ -95,6 +129,12 @@ function withCategory(categories: string[], name: string): string[] {
     : [...categories, clean];
 }
 
+/** The category list after a change, with the change time bumped only if the list changed. */
+function catsNext(prev: State, categories: string[], now: number): Pick<State, "categories" | "metaUpdated"> {
+  const same = categories.length === prev.categories.length && categories.every((c, i) => c === prev.categories[i]);
+  return { categories, metaUpdated: same ? prev.metaUpdated : now };
+}
+
 /** Resolve a typed category name to the stored spelling, if it exists. */
 export function canonicalCategory(categories: string[], name: string): string {
   const clean = name.trim();
@@ -116,16 +156,18 @@ export const actions = {
       box: 0,
       due: now,
       added: now,
+      updated: now,
     };
     commit({
       ...state,
       words: [...state.words, word],
-      categories: withCategory(state.categories, category),
+      ...catsNext(state, withCategory(state.categories, category), now),
     });
     return word;
   },
 
   updateWord(id: string, input: WordInput) {
+    const now = Date.now();
     const category = canonicalCategory(state.categories, input.category);
     commit({
       ...state,
@@ -138,15 +180,20 @@ export const actions = {
               meaning: input.meaning.trim(),
               category,
               note: input.note.trim(),
+              updated: now,
             }
           : w,
       ),
-      categories: withCategory(state.categories, category),
+      ...catsNext(state, withCategory(state.categories, category), now),
     });
   },
 
   removeWord(id: string) {
-    commit({ ...state, words: state.words.filter((w) => w.id !== id) });
+    commit({
+      ...state,
+      words: state.words.filter((w) => w.id !== id),
+      deleted: { ...state.deleted, [id]: Date.now() },
+    });
   },
 
   rate(id: string, rating: Rating) {
@@ -156,7 +203,7 @@ export const actions = {
       words: state.words.map((w) => {
         if (w.id !== id) return w;
         const box = nextBox(w.box, rating);
-        return { ...w, box, due: dueAfter(box, now) };
+        return { ...w, box, due: dueAfter(box, now), updated: now };
       }),
     });
   },
@@ -172,26 +219,30 @@ export const actions = {
   },
 
   addCategory(name: string) {
-    commit({ ...state, categories: withCategory(state.categories, name) });
+    commit({ ...state, ...catsNext(state, withCategory(state.categories, name), Date.now()) });
   },
 
   renameCategory(from: string, to: string) {
     const clean = to.trim();
     if (!clean || clean === from) return;
     if (state.categories.some((c) => c !== from && c.toLowerCase() === clean.toLowerCase())) return;
+    const now = Date.now();
     commit({
       ...state,
-      categories: state.categories.map((c) => (c === from ? clean : c)),
-      words: state.words.map((w) => (w.category === from ? { ...w, category: clean } : w)),
+      ...catsNext(state, state.categories.map((c) => (c === from ? clean : c)), now),
+      words: state.words.map((w) => (w.category === from ? { ...w, category: clean, updated: now } : w)),
     });
   },
 
   /** Removes the category and every word in it. */
   removeCategory(name: string) {
+    const now = Date.now();
+    const gone = state.words.filter((w) => w.category === name);
     commit({
       ...state,
-      categories: state.categories.filter((c) => c !== name),
+      ...catsNext(state, state.categories.filter((c) => c !== name), now),
       words: state.words.filter((w) => w.category !== name),
+      deleted: { ...state.deleted, ...Object.fromEntries(gone.map((w) => [w.id, now])) },
     });
   },
 
@@ -204,7 +255,18 @@ export const actions = {
     try {
       const parsed: unknown = JSON.parse(text);
       if (!isState(parsed)) return false;
-      commit({ ...EMPTY, ...parsed });
+      const now = Date.now();
+      const next = normalize(parsed);
+      // Words that are not in the file are deleted, and the file's words count as just edited,
+      // so the import wins over what other devices have.
+      const keep = new Set(next.words.map((w) => w.id));
+      const dropped = state.words.filter((w) => !keep.has(w.id));
+      commit({
+        ...next,
+        words: next.words.map((w) => ({ ...w, updated: now })),
+        deleted: { ...next.deleted, ...Object.fromEntries(dropped.map((w) => [w.id, now])) },
+        metaUpdated: now,
+      });
       return true;
     } catch {
       return false;
@@ -238,11 +300,12 @@ export const actions = {
         box: 0,
         due: now,
         added: now,
+        updated: now,
       }));
     commit({
       ...state,
       words: [...state.words, ...added],
-      categories: withCategory(state.categories, "Numbers"),
+      ...catsNext(state, withCategory(state.categories, "Numbers"), now),
     });
   },
 };

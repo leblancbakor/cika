@@ -18,7 +18,7 @@ Most courses start at lesson one. This one starts from what you already know: yo
 - **Pinyin toggle** on practice screens.
 - **Export and import** your deck as JSON.
 
-Everything is saved in your browser. There's no account and no server.
+Everything is saved in your browser. Signing in is optional: it syncs your words across devices (see `supabase/schema.sql` and `.env.example` for setup).
 
 ## Running it
 
