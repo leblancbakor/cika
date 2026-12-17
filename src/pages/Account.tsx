@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { sendCode, signOut, syncNow, useSync, verifyCode } from "../lib/sync";
+import { missingSettings } from "../lib/supabase";
 import { useStore } from "../lib/store";
 import { plural } from "../lib/utils";
 
@@ -39,6 +40,12 @@ export function Account() {
       {sync.status === "off" && (
         <p className="m-0 max-w-xl text-lg">
           Sync is not set up on this site. Your {plural(words.length, "word")} stay in this browser only.
+          {missingSettings.length > 0 && (
+            <>
+              {" "}
+              This build is missing: <code>{missingSettings.join(", ")}</code>.
+            </>
+          )}
         </p>
       )}
 
